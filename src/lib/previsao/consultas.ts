@@ -67,6 +67,7 @@ export async function previsoesMetas(db: Db) {
       projecaoP90S: previsaoSnapshot.projecaoP90S,
       probAlvo: previsaoSnapshot.probAlvo,
       descanso: sql<Descanso | null>`${previsaoSnapshot.detalhes}->'descanso'`,
+      equivalentes: sql<{ totalAjustadoS: number | null; totalReferenciaS: number | null } | null>`${previsaoSnapshot.detalhes}->'equivalentes'`,
     })
     .from(previsaoSnapshot)
     .where(and(inArray(previsaoSnapshot.metaId, metas.map((m) => m.id)), eq(previsaoSnapshot.versaoModelo, VERSAO_PREVISAO)))
@@ -77,6 +78,7 @@ export async function previsoesMetas(db: Db) {
       meta: m,
       ultimo: proprios.at(-1) ?? null,
       descanso: proprios.at(-1)?.descanso ?? null,
+      equivalentes: proprios.at(-1)?.equivalentes ?? null,
       historico: proprios.map((s) => ({ data: s.data, hoje: s.hojeS, projecao: s.projecaoS })),
     };
   });

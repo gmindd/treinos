@@ -40,7 +40,44 @@ export type Grelha = {
   aPe: boolean[];
   /** Km-esforço acumulado até cada ponto: km + D+ / dPlusPorKmEsforco. */
   kmEsforco: number[];
+  /** Passo com GPS suspeito (posição parada, salto ou reta perfeita): fora dos estimadores. */
+  gpsSuspeito: boolean[];
 };
+
+/** Velocidade acima da qual uma amostra é um salto do GPS (90 km/h). */
+const V_SALTO_MS = 25;
+/** Uma reta perfeita (rumo sem a mais pequena variação) acima disto é o GPS a interpolar. */
+const RETA_PERFEITA_M = 200;
+
+/**
+ * Intervalos de distância com GPS suspeito: a posição parada enquanto a distância sobe
+ * (GPS perdido), saltos acima de 90 km/h e retas perfeitas (o aparelho a ligar pontos).
+ */
+function intervalosGpsSuspeito(dist: number[], time: number[], latlng: ([number, number] | null)[] | null): [number, number][] {
+  const out: [number, number][] = [];
+  if (!latlng) return out;
+  let retaIni = -1;
+  let rumoAnt: number | null = null;
+  for (let i = 1; i < dist.length; i++) {
+    const dd = dist[i] - dist[i - 1];
+    const dt = time[i] - time[i - 1];
+    const a = latlng[i - 1];
+    const b = latlng[i];
+    if (dt > 0 && dd / dt > V_SALTO_MS) out.push([dist[i - 1], dist[i]]);
+    if (a && b && a[0] === b[0] && a[1] === b[1] && dd > 2) out.push([dist[i - 1], dist[i]]);
+    if (a && b && dd > 1) {
+      const rumo = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      if (rumoAnt != null && Math.abs(rumo - rumoAnt) < 1e-9) {
+        if (retaIni < 0) retaIni = i - 2;
+      } else {
+        if (retaIni >= 0 && dist[i - 1] - dist[retaIni] > RETA_PERFEITA_M) out.push([dist[retaIni], dist[i - 1]]);
+        retaIni = -1;
+      }
+      rumoAnt = rumo;
+    }
+  }
+  return out;
+}
 
 function interpolar(xs: number[], ys: (number | null)[], x: number, desde: { i: number }): number | null {
   while (desde.i < xs.length - 2 && xs[desde.i + 1] <= x) desde.i++;
@@ -125,10 +162,12 @@ export function grelhaDistancia(s: StreamsBtt, o: OpcoesGrelha): Grelha | null {
     const cad = s.cadence ? interpolar(s.time, s.cadence, tm, pC) : null;
     aPe.push(cad != null && cad < 1 && v > 0 && v < o.vAPeMs);
   }
+  const suspeitos = intervalosGpsSuspeito(dist, s.time, s.latlng);
+  const gpsSuspeito = Array.from({ length: K - 1 }, (_, k) => suspeitos.some(([a, b]) => a < d[k + 1] && b > d[k]));
   const porKm = o.dPlusPorKmEsforco ?? 100;
   const kmEsforco = [0];
   for (let k = 1; k < K; k++) kmEsforco.push(kmEsforco[k - 1] + (d[k] - d[k - 1]) / 1000 + Math.max(0, alt[k] - alt[k - 1]) / porKm);
-  return { passoM: o.passoM, d, alt, lat, lon, declive, tMov, fcPasso, aPe, kmEsforco };
+  return { passoM: o.passoM, d, alt, lat, lon, declive, tMov, fcPasso, aPe, kmEsforco, gpsSuspeito };
 }
 
 /** Índice da classe de declive: 0 = "≤ limite[0]", …, limites.length = "> último". */
@@ -162,6 +201,8 @@ export type Segmento = {
   sinuosidade: number | null;
   /** Km-esforço já feito no início do segmento (estado de cansaço). */
   kmEsforcoIni: number;
+  /** Algum passo com GPS suspeito. */
+  gpsSuspeito?: boolean;
 };
 
 /**
@@ -199,7 +240,9 @@ export function estatisticasTroco(g: Grelha, i0: number, i1: number, limiarFc: n
   let somaFc = 0;
   let tAcima = 0;
   let tAPe = 0;
+  let suspeito = false;
   for (let k = i0; k < i1; k++) {
+    if (g.gpsSuspeito?.[k]) suspeito = true;
     const dt = g.tMov[k + 1] - g.tMov[k];
     tempo += dt;
     const fc = g.fcPasso[k];
@@ -219,6 +262,8 @@ export function estatisticasTroco(g: Grelha, i0: number, i1: number, limiarFc: n
     fcMedia: tFc > tempo / 2 && tFc > 0 ? somaFc / tFc : null,
     fracAcima: tFc > 0 ? tAcima / tFc : 0,
     fracAPe: tempo > 0 ? tAPe / tempo : 0,
+    /** Algum passo com GPS suspeito. */
+    gpsSuspeito: suspeito,
   };
 }
 

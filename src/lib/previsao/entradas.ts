@@ -86,6 +86,14 @@ export function parametrosBtt(p: Parametros, fcZ1Max: number): ParametrosBtt {
     desvioPosicao: num(p, "btt.desvio_posicao", 0),
     incertezaPlanoDescida: num(p, "btt.incerteza_terreno_plano_descida", 0.1),
     incertezaSubida: num(p, "btt.incerteza_terreno_subida", 0.02),
+    equivalentes: {
+      semanas: num(p, "btt.equivalentes_semanas", 8),
+      tolDecliveSubida: num(p, "btt.equivalentes_tol_declive_subida", 0.015),
+      tolDeclive: num(p, "btt.equivalentes_tol_declive", 0.01),
+      tolSinuosidade: num(p, "btt.equivalentes_tol_sinuosidade", 0.5),
+      top: num(p, "btt.equivalentes_top", 3),
+      minVoltas: num(p, "btt.equivalentes_min_voltas", 2),
+    },
   };
 }
 

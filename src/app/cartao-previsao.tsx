@@ -31,6 +31,7 @@ export function CartaoPrevisao({
   falta,
   validacao,
   descanso,
+  equivalentes,
 }: {
   m: typeof meta.$inferSelect;
   ultimo: Snapshot | null;
@@ -38,6 +39,7 @@ export function CartaoPrevisao({
   falta: string[];
   validacao: { passou: boolean | null; texto: string };
   descanso?: Descanso | null;
+  equivalentes?: { totalAjustadoS: number | null; totalReferenciaS: number | null } | null;
 }) {
   const ultimoDia = descanso?.dias.at(-1);
   const dias = Math.round(diasDesde(new Date().toISOString().slice(0, 10), m.dataProva));
@@ -94,6 +96,13 @@ export function CartaoPrevisao({
             </div>
           </dl>
           <GraficoPrevisao pontos={historico} alvoS={m.tempoAlvoS} futuro={descanso?.dias ?? []} />
+          {equivalentes?.totalAjustadoS != null && equivalentes.totalReferenciaS != null && (
+            <p className="text-xs text-zinc-600 dark:text-zinc-400">
+              Pela tua evolução nos trechos equivalentes (mesmo comprimento e inclinação): <strong>{formatarDuracao(equivalentes.totalAjustadoS)}</strong>{" "}
+              ({equivalentes.totalAjustadoS <= equivalentes.totalReferenciaS ? "−" : "+"}
+              {formatarDuracao(Math.abs(equivalentes.totalReferenciaS - equivalentes.totalAjustadoS))} face à referência)
+            </p>
+          )}
           {ultimoDia && descanso?.hoje && ultimoDia.tempoS != null && (
             <p className="text-xs text-zinc-600 dark:text-zinc-400">
               Sem treinar até {formatarData(ultimoDia.data)}: <strong>{formatarDuracao(ultimoDia.tempoS)}</strong> · Fitness{" "}

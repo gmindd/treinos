@@ -9,6 +9,7 @@ import {
   indiceEspacial,
   rotuloClasse,
   segmentar,
+  sinuosidadeTroco,
   type Grelha,
   type OpcoesGrelha,
   type Segmento,
@@ -61,6 +62,8 @@ export type ParametrosBtt = OpcoesGrelha & {
    */
   incertezaPlanoDescida: number;
   incertezaSubida: number;
+  /** Trechos equivalentes nos treinos (comparação setor a setor com a edição de referência). */
+  equivalentes: OpcoesEquivalentes;
 };
 
 const G = 9.81;
@@ -111,12 +114,12 @@ export function prepararVolta(
 
 /** Filtro de esforço (regra central do §7.2). */
 function trocoValido(
-  t: { v: number | null; tempoMovS: number; fcMedia: number | null; fracAcima: number },
+  t: { v: number | null; tempoMovS: number; fcMedia: number | null; fracAcima: number; gpsSuspeito?: boolean },
   declive: number,
   volta: VoltaBtt,
   p: ParametrosBtt,
 ) {
-  if (t.v == null || t.tempoMovS < 10) return false;
+  if (t.v == null || t.tempoMovS < 10 || t.gpsSuspeito) return false;
   if (declive >= -0.01) return (t.fcMedia ?? 0) >= p.fcEsforcoMin && t.fracAcima >= p.fracAcimaLimiar;
   return volta.descidasValidas;
 }
@@ -886,4 +889,91 @@ export function setoresPorLimites(segmentos: (LinhaSegmento & { dIni: number })[
         necessarioS: z.necessarioS,
       };
     });
+}
+
+// ---------------------------------------------------------------------------
+// Trechos equivalentes nos treinos
+// ---------------------------------------------------------------------------
+
+export type OpcoesEquivalentes = {
+  /** Semanas de treinos a procurar antes da data. */
+  semanas: number;
+  /** Diferença máxima de declive médio nas subidas (fração) e no resto. */
+  tolDecliveSubida: number;
+  tolDeclive: number;
+  /** No plano e nas descidas, a sinuosidade do trecho tem de ficar a ±esta fração da do setor. */
+  tolSinuosidade: number;
+  /** Quantos melhores trechos (no máximo um por volta) entram na mediana. */
+  top: number;
+  /** Voltas com trecho equivalente necessárias, antes e agora, para medir a evolução de um setor. */
+  minVoltas: number;
+};
+
+export type TrechoEquivalente = {
+  voltaId: number;
+  data: string;
+  nome: string;
+  dIni: number;
+  tempoS: number;
+  declive: number;
+  fcMedia: number | null;
+};
+
+/**
+ * Para cada setor do percurso, os trechos dos treinos recentes com o mesmo comprimento e
+ * o mesmo declive médio (em qualquer ponto de qualquer volta): o melhor de cada volta e a
+ * mediana dos `top` melhores como tempo de hoje nesse setor. Trechos com GPS suspeito ficam
+ * de fora; no plano e nas descidas exige-se também uma sinuosidade parecida (terreno).
+ */
+export function trechosEquivalentes(
+  alvo: VoltaBtt,
+  setores: { numero: number; dIni: number; comp: number; declive: number }[],
+  voltas: VoltaBtt[],
+  ate: string,
+  o: OpcoesEquivalentes,
+) {
+  const recentes = voltas.filter((v) => !v.excluida && v.id !== alvo.id && v.data < ate && diasDesde(v.data, ate) <= o.semanas * 7);
+  const passo = alvo.grelha.passoM;
+  return setores.map((s) => {
+    const n = Math.max(2, Math.round(s.comp / passo));
+    const i0 = Math.round(s.dIni / passo);
+    const sinAlvo = sinuosidadeTroco(alvo.grelha, i0, Math.min(alvo.grelha.d.length - 1, i0 + n));
+    const tol = s.declive > 0.01 ? o.tolDecliveSubida : o.tolDeclive;
+    const terreno = s.declive <= 0.01 && sinAlvo != null && sinAlvo > 0;
+    const melhores: TrechoEquivalente[] = [];
+    let candidatos = 0;
+    for (const v of recentes) {
+      const g = v.grelha;
+      // Passos com GPS suspeito acumulados, para saber num instante se uma janela os tem.
+      const susp = [0];
+      for (let k = 0; k < g.d.length - 1; k++) susp.push(susp[k] + (g.gpsSuspeito?.[k] ? 1 : 0));
+      let melhor: TrechoEquivalente | null = null;
+      for (let i = 0; i + n < g.d.length; i++) {
+        const j = i + n;
+        const decl = (g.alt[j] - g.alt[i]) / (g.d[j] - g.d[i]);
+        if (Math.abs(decl - s.declive) > tol || susp[j] - susp[i] > 0) continue;
+        const t = g.tMov[j] - g.tMov[i];
+        if (!(t > 0)) continue;
+        if (terreno) {
+          const sin = sinuosidadeTroco(g, i, j);
+          if (sin == null || Math.abs(sin - (sinAlvo as number)) > o.tolSinuosidade * (sinAlvo as number)) continue;
+        }
+        candidatos++;
+        if (!melhor || t < melhor.tempoS) {
+          const e = estatisticasTroco(g, i, j, 0);
+          melhor = { voltaId: v.id, data: v.data, nome: v.nome, dIni: g.d[i], tempoS: t, declive: decl, fcMedia: e.fcMedia };
+        }
+      }
+      if (melhor) melhores.push(melhor);
+    }
+    melhores.sort((a, b) => a.tempoS - b.tempoS);
+    const topo = melhores.slice(0, o.top).map((m) => m.tempoS);
+    return {
+      numero: s.numero,
+      candidatos,
+      voltas: melhores.length,
+      melhores: melhores.slice(0, o.top),
+      estimadoS: topo.length ? mediana(topo) : null,
+    };
+  });
 }

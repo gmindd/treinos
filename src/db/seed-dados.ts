@@ -136,6 +136,12 @@ export const parametrosIniciais: {
   { chave: "btt.desvio_posicao", grupo: "btt", descricao: "Peso pelo cansaço: desvio do km-esforço já feito face ao do segmento da prova, em fração da prova (0 = desligado; com 0,25 a Rota passou de +4,4% para +7,6% nos backtests)", unidade: "fração", valor: 0, origem: "dados" },
   { chave: "btt.incerteza_terreno_plano_descida", grupo: "btt", descricao: "Incerteza do piso no plano e nas descidas em troços nunca feitos (erro dos backtests: ±10%)", unidade: "fração", valor: 0.1, origem: "dados" },
   { chave: "btt.incerteza_terreno_subida", grupo: "btt", descricao: "Incerteza do piso nas subidas em troços nunca feitos (erro dos backtests: ±2%)", unidade: "fração", valor: 0.02, origem: "dados" },
+  { chave: "btt.equivalentes_semanas", grupo: "btt", descricao: "Trechos equivalentes: semanas de treinos a procurar (agora e antes da edição de referência)", unidade: "semanas", valor: 8, origem: "heuristica" },
+  { chave: "btt.equivalentes_tol_declive_subida", grupo: "btt", descricao: "Trechos equivalentes: diferença máxima de declive médio nas subidas", unidade: "fração", valor: 0.015, origem: "heuristica" },
+  { chave: "btt.equivalentes_tol_declive", grupo: "btt", descricao: "Trechos equivalentes: diferença máxima de declive médio no plano e nas descidas", unidade: "fração", valor: 0.01, origem: "heuristica" },
+  { chave: "btt.equivalentes_tol_sinuosidade", grupo: "btt", descricao: "Trechos equivalentes: no plano e nas descidas, sinuosidade a ±esta fração da do setor", unidade: "fração", valor: 0.5, origem: "heuristica" },
+  { chave: "btt.equivalentes_min_voltas", grupo: "btt", descricao: "Trechos equivalentes: voltas necessárias antes e agora para medir a evolução de um setor (com uma só volta, o piso dessa volta manda)", valor: 2, origem: "heuristica" },
+  { chave: "btt.equivalentes_top", grupo: "btt", descricao: "Trechos equivalentes: melhores trechos (um por volta) na mediana", valor: 3, origem: "heuristica" },
   { chave: "btt.divergencia_ab", grupo: "btt", descricao: "Divergência A/B a partir da qual se destaca", unidade: "fração", valor: 0.05, origem: "heuristica" },
 
   // Zwift (§8)

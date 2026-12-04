@@ -228,7 +228,102 @@ type VistaPercurso = {
   setores?: Zona[];
 };
 
+type Equivalentes = {
+  semanas: number;
+  dataRef: string | null;
+  totalAjustadoS: number | null;
+  totalReferenciaS: number | null;
+  setoresSemEvolucao: number;
+  setores: {
+    numero: number;
+    tipo: "subida" | "plano" | "descida";
+    dIni: number;
+    comp: number;
+    declive: number;
+    referenciaS: number | null;
+    agoraS: number | null;
+    antesS: number | null;
+    voltasAgora: number;
+    voltasAntes: number;
+    evolucao: number | null;
+    ajustadoS: number | null;
+    melhores: { data: string; nome: string; tempoS: number; fcMedia: number | null; declive: number }[];
+  }[];
+};
+
+/**
+ * Setor a setor, os teus melhores trechos com o mesmo comprimento e declive nos treinos
+ * recentes, contra os mesmos trechos antes da edição de referência.
+ */
+function TrechosEquivalentes({ e, nomeRef }: { e: Equivalentes; nomeRef: string }) {
+  const NOME = { subida: "Subida", plano: "Plano", descida: "Descida" } as const;
+  const ganho = e.totalAjustadoS != null && e.totalReferenciaS != null ? e.totalReferenciaS - e.totalAjustadoS : null;
+  return (
+    <section className="flex flex-col gap-2">
+      <h2 className="text-lg font-medium">Trechos equivalentes nos teus treinos</h2>
+      <p className="text-xs text-zinc-600 dark:text-zinc-400">
+        Para cada setor, os teus melhores trechos com o mesmo comprimento e a mesma inclinação nas últimas {e.semanas} semanas (um por volta,
+        mediana dos 3 melhores), em qualquer volta. Os melhores trechos de treino são sempre mais rápidos do que a prova (nos backtests, 8 a 18%), por
+        isso compara-se com os mesmos trechos nas {e.semanas} semanas antes de {nomeRef}: a evolução aplica-se ao tempo real desse setor.
+      </p>
+      {e.totalAjustadoS != null && (
+        <p className="text-sm">
+          {nomeRef} ajustada pela tua evolução nestes trechos: <strong>{dur(e.totalAjustadoS)}</strong>
+          {ganho != null && (ganho >= 0 ? ` (−${dur(ganho)})` : ` (+${dur(-ganho)})`)}
+          {e.setoresSemEvolucao > 0 && <span className="text-zinc-500"> · {e.setoresSemEvolucao} setor(es) sem trechos suficientes ficam como em {nomeRef}</span>}
+        </p>
+      )}
+      <table className="w-full text-xs">
+        <thead className="text-left text-zinc-500">
+          <tr>
+            <th className="py-1 pr-1 font-normal">#</th>
+            <th className="pr-1 font-normal">Setor</th>
+            <th className="pr-1 font-normal">Ref.</th>
+            <th className="pr-1 font-normal">Antes</th>
+            <th className="pr-1 font-normal">Agora</th>
+            <th className="pr-1 font-normal">Evol.</th>
+            <th className="font-normal">Ajust.</th>
+          </tr>
+        </thead>
+        <tbody>
+          {e.setores.map((s) => (
+            <tr key={s.numero} className="border-t border-zinc-200 align-top dark:border-zinc-800">
+              <td className="py-1 pr-1">{s.numero}</td>
+              <td className="pr-1">
+                <span className="whitespace-nowrap">
+                  {NOME[s.tipo]} {formatarNumero(s.comp / 1000, 1)} km {formatarNumero(s.declive * 100, 1)}%
+                </span>
+                {s.melhores[0] && (
+                  <span className="block text-zinc-500">
+                    melhor: {formatarData(s.melhores[0].data)} {s.melhores[0].nome.slice(0, 24)} · {dur(s.melhores[0].tempoS)}
+                    {s.melhores[0].fcMedia ? ` a ${Math.round(s.melhores[0].fcMedia)} bpm` : ""}
+                  </span>
+                )}
+              </td>
+              <td className="whitespace-nowrap pr-1">{dur(s.referenciaS)}</td>
+              <td className="whitespace-nowrap pr-1">
+                {dur(s.antesS)} <span className="text-zinc-500">({s.voltasAntes})</span>
+              </td>
+              <td className="whitespace-nowrap pr-1">
+                {dur(s.agoraS)} <span className="text-zinc-500">({s.voltasAgora})</span>
+              </td>
+              <td className={`whitespace-nowrap pr-1 ${s.evolucao == null ? "" : s.evolucao < 1 ? "text-green-700 dark:text-green-400" : "text-red-700 dark:text-red-400"}`}>
+                {s.evolucao == null ? "—" : `${s.evolucao < 1 ? "−" : "+"}${formatarNumero(Math.abs(s.evolucao - 1) * 100, 0)}%`}
+              </td>
+              <td className="whitespace-nowrap">{dur(s.ajustadoS)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="text-xs text-zinc-500">
+        Entre parênteses: quantas voltas tinham um trecho equivalente. Com menos de 2 voltas antes ou agora, o setor fica como na referência.
+      </p>
+    </section>
+  );
+}
+
 type DetalhesBtt = PrevisaoBtt & {
+  equivalentes?: Equivalentes | null;
   referencia?: { nome: string; data: string };
   gpx?: { temTempo: boolean; temFc: boolean; data: string | null };
   mapa?: ([number | null, number | null] | null)[];
@@ -295,6 +390,12 @@ function Btt({ r, metaId, vs, limites }: { r: DetalhesBtt; metaId: number; vs: "
   return (
     <>
       {r.altimetria && <AltimetriaSetores r={r} metaId={metaId} vs={vs} limitesGuardados={limites} />}
+      {r.equivalentes && (
+        <TrechosEquivalentes
+          e={r.equivalentes}
+          nomeRef={r.referencia ? `a prova de ${formatarData(r.referencia.data)}` : r.gpx?.data ? `a volta de ${formatarData(r.gpx.data)}` : "a referência"}
+        />
+      )}
       {r.setores && (
         <section className="flex flex-col gap-2">
           <h2 className="text-lg font-medium">Onde ganhas e onde perdes</h2>

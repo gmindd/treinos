@@ -15,6 +15,9 @@ import {
   prepararVolta,
   preverBtt,
   resumoPorZona,
+  setoresContinuos,
+  setoresPorLimites,
+  trechosEquivalentes,
   type ParametrosBtt,
   type SessaoZwift,
   type VoltaBtt,
@@ -224,6 +227,8 @@ function preverMetaBtt(
   let nomeRef = "";
   let origem: Record<string, unknown> = {};
   let fatorMovimento: number | undefined;
+  /** Data da edição de referência (para os trechos equivalentes "antes"). */
+  let dataRef: string | null = null;
   if (m.percursoId) {
     const g = gpx.get(m.percursoId);
     if (!g) return { suficiente: false, hoje: null, projecao: null, detalhes: { tipo: "btt", falta: ["Percurso: o GPX não deu para segmentar."] } };
@@ -246,6 +251,7 @@ function preverMetaBtt(
       fatorMovimento = fatorMed;
     }
     if (mesma) refIds = [mesma.id];
+    dataRef = g.data;
     nomeRef = g.temFc ? `FC do GPX${g.data ? ` (${formatarData(g.data)})` : ""}` : `FC constante de ${pb.fcProvaDefault} bpm`;
     origem = {
       gpx: { temTempo: g.temTempo, temFc: g.temFc, data: g.data },
@@ -257,6 +263,7 @@ function preverMetaBtt(
     if (alvo) {
       referencia = { tempoS: m.tempoReferenciaS ?? alvo.duracaoMovimentoS, porSeg: alvo.segmentos.map((s) => s.tempoMovS) };
       refIds = [alvo.id];
+      dataRef = alvo.data;
       nomeRef = `Como em ${alvo.data.slice(0, 4)}`;
       origem = { referencia: { id: alvo.id, nome: alvo.nome, data: alvo.data } };
     }
@@ -292,6 +299,7 @@ function preverMetaBtt(
   const hoje = r.hoje ?? (central.hojeS != null ? { centralS: central.hojeS, p10: NaN, p90: NaN, probAlvo: NaN } : null);
   const projecao = r.projecao ?? (central.projecaoS != null ? { centralS: central.projecaoS, p10: NaN, p90: NaN, probAlvo: NaN } : null);
   const g = alvo.grelha;
+  const equivalentes = completo ? compararTrechos(alvo, r, m, d.voltas, ate, dataRef, pb) : null;
   return {
     suficiente: r.suficiente,
     hoje,
@@ -301,12 +309,68 @@ function preverMetaBtt(
           tipo: "btt",
           ...r,
           ...origem,
+          equivalentes,
           ...resumoPorZona(r.segmentos),
           mapa: g.lat.map((la, k) => [la, g.lon[k]]).filter((_, k) => k % 2 === 0),
           // Altimetria a cada 100 m (4 pontos da grelha): [distância, altitude].
           altimetria: g.d.map((x, k) => [Math.round(x), Math.round(g.alt[k] * 10) / 10]).filter((_, k) => k % 4 === 0 || k === g.d.length - 1),
         }
       : { tipo: "btt", cenarios: r.cenarios, falta: r.falta },
+  };
+}
+
+/**
+ * Setor a setor (os da altimetria, ou os guardados pelo atleta): os melhores trechos dos
+ * treinos com o mesmo comprimento e declive, agora e nas semanas antes da edição de
+ * referência. Os melhores trechos são mais rápidos do que a prova (backtest: −8 a −18%), mas
+ * esse otimismo é o mesmo nas duas datas: a evolução agora/antes aplica-se ao tempo de 2026.
+ */
+function compararTrechos(
+  alvo: VoltaBtt,
+  r: ReturnType<typeof preverBtt>,
+  m: Meta,
+  voltas: VoltaBtt[],
+  ate: string,
+  dataRef: string | null,
+  pb: ParametrosBtt,
+) {
+  const limites = m.limitesSetores as number[] | null;
+  const setores = limites?.length ? setoresPorLimites(r.segmentos, limites) : setoresContinuos(r.segmentos);
+  const f = r.fatorMovimento;
+  const agora = trechosEquivalentes(alvo, setores, voltas, ate, pb.equivalentes);
+  const antes = dataRef ? trechosEquivalentes(alvo, setores, voltas, dataRef, pb.equivalentes) : null;
+  const linhas = setores.map((s, k) => {
+    const a = agora[k].estimadoS;
+    const b = antes?.[k].estimadoS ?? null;
+    // Com uma só volta de cada lado, a evolução é o piso dessas duas voltas, não a forma.
+    const chega = agora[k].voltas >= pb.equivalentes.minVoltas && (antes?.[k].voltas ?? 0) >= pb.equivalentes.minVoltas;
+    const evolucao = chega && a != null && b != null && b > 0 ? a / b : null;
+    return {
+      numero: s.numero,
+      tipo: s.tipo,
+      dIni: s.dIni,
+      comp: s.comp,
+      declive: s.declive,
+      referenciaS: s.referenciaS,
+      previstoS: s.previstoS,
+      necessarioS: s.necessarioS,
+      agoraS: a != null ? a * f : null,
+      antesS: b != null ? b * f : null,
+      voltasAgora: agora[k].voltas,
+      voltasAntes: antes?.[k].voltas ?? 0,
+      evolucao,
+      ajustadoS: s.referenciaS != null ? s.referenciaS * (evolucao ?? 1) : null,
+      melhores: agora[k].melhores.map((x) => ({ ...x, tempoS: x.tempoS * f })),
+    };
+  });
+  const soma = (xs: (number | null)[]) => (xs.every((x) => x != null) ? xs.reduce((t, x) => t + (x as number), 0) : null);
+  return {
+    semanas: pb.equivalentes.semanas,
+    dataRef,
+    setores: linhas,
+    totalAjustadoS: soma(linhas.map((l) => l.ajustadoS)),
+    totalReferenciaS: soma(linhas.map((l) => l.referenciaS)),
+    setoresSemEvolucao: linhas.filter((l) => l.evolucao == null).length,
   };
 }
 

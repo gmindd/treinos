@@ -5,7 +5,16 @@ import { describe, expect, it } from "vitest";
 import { casarTroco, classeDeclive, grelhaDistancia, indiceEspacial, segmentar, type StreamsBtt } from "./btt";
 import { amostrasCorrida, janelasEstaveis } from "./corrida";
 import { ganhoProjetado, mmqPonderados, percentil, reamostragens, regressaoHuber, resumoTempos } from "./estatistica";
-import { perfisPacing, preparar, preverBtt, prepararVolta, semelhancaEsforco, velocidadeFisica, type ParametrosBtt } from "./previsao-btt";
+import {
+  perfisPacing,
+  preparar,
+  preverBtt,
+  prepararVolta,
+  semelhancaEsforco,
+  trechosEquivalentes,
+  velocidadeFisica,
+  type ParametrosBtt,
+} from "./previsao-btt";
 import {
   esforcosSessao,
   melhorEsforcoGap,
@@ -79,6 +88,7 @@ const pb: ParametrosBtt = {
   desvioPosicao: 0,
   incertezaPlanoDescida: 0.1,
   incertezaSubida: 0.02,
+  equivalentes: { semanas: 8, tolDecliveSubida: 0.015, tolDeclive: 0.01, tolSinuosidade: 0.5, top: 3, minVoltas: 2 },
 };
 
 describe("estatística", () => {
@@ -240,5 +250,60 @@ describe("motor BTT (7.2)", () => {
     expect(Math.abs(r.cenarios[0].hojeS! - 8263) / 8263).toBeLessThan(0.02);
     // Sem Zwift não há estimador B, e isso fica dito.
     expect(r.falta.some((f) => f.includes("Estimador B"))).toBe(true);
+  });
+});
+
+/** Volta sintética em linha reta para leste: plano, subida a 10% durante `subidaM`, plano. */
+function voltaSintetica(id: number, data: string, vSubida: number, subidaM = 500, comGpsPerdido = false) {
+  const time: number[] = [];
+  const distance: number[] = [];
+  const altitude: number[] = [];
+  const latlng: [number, number][] = [];
+  let t = 0;
+  let d = 0;
+  const troco = (comp: number, v: number, decl: number) => {
+    const d0 = d;
+    while (d < d0 + comp) {
+      time.push(t);
+      distance.push(d);
+      altitude.push(10 + Math.max(0, Math.min(subidaM, d - 1000)) * 0.1);
+      // Ziguezague leve para não ser uma reta perfeita; GPS perdido = posição parada.
+      const perdido = comGpsPerdido && d > 1000 && d < 1000 + subidaM;
+      latlng.push(perdido ? [41.7, -8.8 + 1000 / 83000] : [41.7 + ((t % 6) - 3) * 1e-6, -8.8 + d / 83000]);
+      t += 1;
+      d += v;
+    }
+    void decl;
+  };
+  troco(1000, 6, 0);
+  troco(subidaM, vSubida, 0.1);
+  troco(1000, 6, 0);
+  return prepararVolta(
+    { id, data, nome: `v${id}`, sportType: "MountainBikeRide", comCriancas: false, duracaoMovimentoS: t },
+    { time, distance, altitude, heartrate: time.map(() => 165), latlng, cadence: null },
+    pb,
+  )!;
+}
+
+describe("trechos equivalentes", () => {
+  it("encontra a subida de 500 m a 10% noutra volta e usa o tempo dela", () => {
+    const alvo = voltaSintetica(1, "2026-05-01", 2);
+    const treino = voltaSintetica(2, "2026-11-20", 2.5);
+    const setor = { numero: 1, dIni: 1000, comp: 500, declive: 0.1 };
+    const [r] = trechosEquivalentes(alvo, [setor], [alvo, treino], "2026-12-01", pb.equivalentes);
+    expect(r.voltas).toBe(1);
+    // 500 m a 2,5 m/s = 200 s (a janela de 20 passos pode apanhar um pouco do plano).
+    expect(r.estimadoS!).toBeGreaterThan(180);
+    expect(r.estimadoS!).toBeLessThan(205);
+    // Fora da janela de semanas: nada.
+    expect(trechosEquivalentes(alvo, [setor], [alvo, treino], "2027-06-01", pb.equivalentes)[0].voltas).toBe(0);
+  });
+
+  it("um trecho com o GPS perdido (posição parada) não conta", () => {
+    const alvo = voltaSintetica(1, "2026-05-01", 2);
+    const avariada = voltaSintetica(3, "2026-11-20", 2.5, 500, true);
+    expect(avariada.grelha.gpsSuspeito.some(Boolean)).toBe(true);
+    const [r] = trechosEquivalentes(alvo, [{ numero: 1, dIni: 1000, comp: 500, declive: 0.1 }], [alvo, avariada], "2026-12-01", pb.equivalentes);
+    expect(r.voltas).toBe(0);
   });
 });

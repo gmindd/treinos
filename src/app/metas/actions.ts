@@ -173,6 +173,8 @@ export async function guardarSetores(id: number, limites: number[]): Promise<Est
     .update(meta)
     .set({ limitesSetores: validos.length ? [...new Set(validos)].sort((a, b) => a - b) : null, atualizadoEm: new Date() })
     .where(eq(meta.id, id));
+  // Os trechos equivalentes são calculados por setor: refazem-se com os setores novos.
+  await pedirPrevisao();
   revalidatePath(`/metas/${id}`);
   return { ok: validos.length ? "Setores guardados." : "Setores automáticos repostos." };
 }
